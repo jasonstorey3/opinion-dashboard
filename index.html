@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Opinion Competitive Intelligence Dashboard</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        [v-cloak] { display: none; }
+
+        #map {
+            height: 600px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .leaflet-popup-content {
+            min-width: 250px;
+        }
+
+        .map-popup-header {
+            font-weight: 700;
+            font-size: 1.125rem;
+            margin-bottom: 0.5rem;
+            color: #1f2937;
+        }
+
+        .map-popup-user {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 0.5rem;
+            margin: -0.5rem -0.5rem 0.5rem -0.5rem;
+            border-radius: 4px 4px 0 0;
+        }
+
+        .map-popup-user .map-popup-header {
+            color: white;
+        }
+
+        .map-popup-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.25rem 0;
+            font-size: 0.875rem;
+        }
+
+        .map-popup-label {
+            color: #6b7280;
+            font-weight: 500;
+        }
+
+        .map-popup-value {
+            color: #111827;
+            font-weight: 600;
+        }
+
+        .property-card {
+            transition: all 0.3s ease;
+        }
+
+        .property-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        .user-property {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .metric-card {
+            background: white;
+            border-radius: 8px;
+            padding: 1rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .occupancy-bar {
+            height: 8px;
+            background: #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .occupancy-fill {
+            height: 100%;
+            transition: width 0.5s ease;
+        }
+
+        .amenity-chip {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            background: #f3f4f6;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            margin: 0.25rem;
+        }
+
+        .special-badge {
+            background: #fef3c7;
+            color: #92400e;
+            padding: 0.25rem 0.75rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+
+        .price-indicator {
+            font-weight: 700;
+            font-size: 1.125rem;
+        }
+
+        .price-lower { color: #10b981; }
+        .price-higher { color: #ef4444; }
+        .price-similar { color: #6b7280; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="app" v-cloak>
+        <!-- Header -->
+        <header class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg">
+            <div class="container mx-auto px-6 py-6">
+                <h1 class="text-3xl font-bold">Opinion Competitive Intelligence</h1>
+                <p class="text-indigo-100 mt-2">Real-time market benchmarking for multi-family properties</p>
+            </div>
+        </header>
+
+        <!-- Controls -->
+        <div class="container mx-auto px-6 py-6">
+            <div class="bg-white rounded-lg shadow-md p-4 mb-6">
+                <div class="flex flex-wrap gap-4 items-center">
+                    <div class="flex-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Filter by Distance</label>
+                        <select v-model="filterDistance" class="border border-gray-300 rounded-md px-4 py-2 w-full max-w-xs">
+                            <option value="all">All Properties</option>
+                            <option value="1">Within 1 mile</option>
+                            <option value="3">Within 3 miles</option>
+                            <option value="5">Within 5 miles</option>
+                        </select>
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Sort By</label>
+                        <select v-model="sortBy" class="border border-gray-300 rounded-md px-4 py-2 w-full max-w-xs">
+                            <option value="distance">Distance</option>
+                            <option value="rent">Rent (1BR)</option>
+                            <option value="occupancy">Occupancy</option>
+                            <option value="units">Total Units</option>
+                        </select>
+                    </div>
+                    <div class="flex items-end gap-2">
+                        <button @click="setView('table')"
+                                class="px-6 py-2 rounded-md transition"
+                                :class="viewMode === 'table' ? 'bg-indigo-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'">
+                            Table
+                        </button>
+                        <button @click="setView('cards')"
+                                class="px-6 py-2 rounded-md transition"
+                                :class="viewMode === 'cards' ? 'bg-indigo-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'">
+                            Cards
+                        </button>
+                        <button @click="setView('map')"
+                                class="px-6 py-2 rounded-md transition"
+                                :class="viewMode === 'map' ? 'bg-indigo-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'">
+                            Map
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Summary Stats -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                <div class="metric-card">
+                    <div class="text-sm text-gray-600">Average Market Rent (1BR)</div>
+                    <div class="text-2xl font-bold text-gray-900">${{ averageMarketRent }}</div>
+                </div>
+                <div class="metric-card">
+                    <div class="text-sm text-gray-600">Your Rent vs Market</div>
+                    <div class="text-2xl font-bold" :class="rentDifferenceClass">
+                        {{ rentDifference }}
+                    </div>
+                </div>
+                <div class="metric-card">
+                    <div class="text-sm text-gray-600">Average Occupancy</div>
+                    <div class="text-2xl font-bold text-gray-900">{{ averageOccupancy }}%</div>
+                </div>
+                <div class="metric-card">
+                    <div class="text-sm text-gray-600">Properties Tracked</div>
+                    <div class="text-2xl font-bold text-gray-900">{{ filteredProperties.length }}</div>
+                </div>
+            </div>
+
+            <!-- Table View -->
+            <div v-if="viewMode === 'table'" class="bg-white rounded-lg shadow-md overflow-hidden">
+                <table class="w-full">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Property</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Distance</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">1BR Rent</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Occupancy</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Units</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amenities</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Specials</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200">
+                        <tr v-for="property in filteredProperties"
+                            :key="property.id"
+                            :class="property.isUserProperty ? 'bg-indigo-50 font-semibold' : 'hover:bg-gray-50'"
+                            class="transition cursor-pointer"
+                            @click="selectProperty(property)">
+                            <td class="px-6 py-4">
+                                <div class="flex items-center">
+                                    <span v-if="property.isUserProperty" class="text-yellow-500 mr-2">★</span>
+                                    <div>
+                                        <div class="font-medium text-gray-900">{{ property.name }}</div>
+                                        <div class="text-sm text-gray-500">{{ property.address }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-900">{{ property.distance }} mi</td>
+                            <td class="px-6 py-4">
+                                <span class="price-indicator" :class="getPriceClass(property)">
+                                    ${{ property.rent.oneBed.toLocaleString() }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4">
+                                <div class="flex items-center">
+                                    <span class="text-sm font-medium mr-2">{{ property.occupancy }}%</span>
+                                    <div class="occupancy-bar w-20">
+                                        <div class="occupancy-fill"
+                                             :style="{ width: property.occupancy + '%', background: getOccupancyColor(property.occupancy) }">
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-900">{{ property.units }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-600">{{ property.amenities.slice(0, 2).join(', ') }}</td>
+                            <td class="px-6 py-4">
+                                <span v-if="property.moveInSpecials" class="special-badge">
+                                    {{ property.moveInSpecials }}
+                                </span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Card View -->
+            <div v-if="viewMode === 'cards'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div v-for="property in filteredProperties"
+                     :key="property.id"
+                     class="property-card rounded-lg shadow-md overflow-hidden"
+                     :class="property.isUserProperty ? 'user-property' : 'bg-white'">
+
+                    <!-- Card Header -->
+                    <div class="p-6" :class="property.isUserProperty ? '' : 'border-b'">
+                        <div class="flex items-start justify-between mb-2">
+                            <div class="flex-1">
+                                <div class="flex items-center mb-1">
+                                    <span v-if="property.isUserProperty" class="text-yellow-300 mr-2 text-xl">★</span>
+                                    <h3 class="text-xl font-bold" :class="property.isUserProperty ? 'text-white' : 'text-gray-900'">
+                                        {{ property.name }}
+                                    </h3>
+                                </div>
+                                <p class="text-sm" :class="property.isUserProperty ? 'text-indigo-100' : 'text-gray-600'">
+                                    {{ property.address }}
+                                </p>
+                                <p class="text-xs mt-1" :class="property.isUserProperty ? 'text-indigo-200' : 'text-gray-500'">
+                                    {{ property.distance }} miles away
+                                </p>
+                            </div>
+                            <span v-if="property.moveInSpecials" class="special-badge ml-2">
+                                {{ property.moveInSpecials }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Card Body -->
+                    <div class="p-6" :class="property.isUserProperty ? 'bg-white bg-opacity-10' : ''">
+                        <!-- Rent Breakdown -->
+                        <div class="mb-4">
+                            <h4 class="text-sm font-semibold mb-2" :class="property.isUserProperty ? 'text-white' : 'text-gray-700'">
+                                Rental Rates
+                            </h4>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="text-sm">
+                                    <span :class="property.isUserProperty ? 'text-indigo-100' : 'text-gray-600'">Studio:</span>
+                                    <span class="font-bold ml-1" :class="property.isUserProperty ? 'text-white' : 'text-gray-900'">
+                                        ${{ property.rent.studio?.toLocaleString() || 'N/A' }}
+                                    </span>
+                                </div>
+                                <div class="text-sm">
+                                    <span :class="property.isUserProperty ? 'text-indigo-100' : 'text-gray-600'">1BR:</span>
+                                    <span class="font-bold ml-1" :class="property.isUserProperty ? 'text-white' : getPriceClass(property)">
+                                        ${{ property.rent.oneBed.toLocaleString() }}
+                                    </span>
+                                </div>
+                                <div class="text-sm">
+                                    <span :class="property.isUserProperty ? 'text-indigo-100' : 'text-gray-600'">2BR:</span>
+                                    <span class="font-bold ml-1" :class="property.isUserProperty ? 'text-white' : 'text-gray-900'">
+                                        ${{ property.rent.twoBed.toLocaleString() }}
+                                    </span>
+                                </div>
+                                <div class="text-sm">
+                                    <span :class="property.isUserProperty ? 'text-indigo-100' : 'text-gray-600'">3BR:</span>
+                                    <span class="font-bold ml-1" :class="property.isUserProperty ? 'text-white' : 'text-gray-900'">
+                                        ${{ property.rent.threeBed?.toLocaleString() || 'N/A' }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Occupancy -->
+                        <div class="mb-4">
+                            <div class="flex justify-between items-center mb-1">
+                                <span class="text-sm font-semibold" :class="property.isUserProperty ? 'text-white' : 'text-gray-700'">
+                                    Occupancy
+                                </span>
+                                <span class="text-sm font-bold" :class="property.isUserProperty ? 'text-white' : 'text-gray-900'">
+                                    {{ property.occupancy }}%
+                                </span>
+                            </div>
+                            <div class="occupancy-bar">
+                                <div class="occupancy-fill"
+                                     :style="{ width: property.occupancy + '%', background: getOccupancyColor(property.occupancy) }">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Units -->
+                        <div class="mb-4">
+                            <span class="text-sm" :class="property.isUserProperty ? 'text-indigo-100' : 'text-gray-600'">Total Units:</span>
+                            <span class="text-sm font-bold ml-1" :class="property.isUserProperty ? 'text-white' : 'text-gray-900'">
+                                {{ property.units }}
+                            </span>
+                        </div>
+
+                        <!-- Amenities -->
+                        <div>
+                            <h4 class="text-sm font-semibold mb-2" :class="property.isUserProperty ? 'text-white' : 'text-gray-700'">
+                                Amenities
+                            </h4>
+                            <div class="flex flex-wrap gap-1">
+                                <span v-for="amenity in property.amenities"
+                                      :key="amenity"
+                                      class="amenity-chip"
+                                      :class="property.isUserProperty ? 'bg-white bg-opacity-20 text-white' : ''">
+                                    {{ amenity }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Last Updated -->
+                        <div class="mt-4 text-xs" :class="property.isUserProperty ? 'text-indigo-200' : 'text-gray-400'">
+                            Updated: {{ formatDate(property.lastUpdated) }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Map View -->
+            <div v-if="viewMode === 'map'" class="bg-white rounded-lg shadow-md overflow-hidden p-4">
+                <div id="map"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    viewMode: 'table',
+                    filterDistance: 'all',
+                    sortBy: 'distance',
+                    map: null,
+                    markers: [],
+                    radiusCircle: null,
+                    properties: [
+                        {
+                            id: '1',
+                            name: 'Sunset Vista Apartments',
+                            address: '123 Ocean Blvd, San Diego, CA',
+                            distance: 0,
+                            lat: 32.7157,
+                            lng: -117.1611,
+                            rent: {
+                                studio: 1200,
+                                oneBed: 1450,
+                                twoBed: 1850,
+                                threeBed: 2400
+                            },
+                            occupancy: 92,
+                            units: 150,
+                            amenities: ['Pool', 'Gym', 'Pet Friendly', 'Parking', 'Playground'],
+                            moveInSpecials: '',
+                            lastUpdated: '2025-11-11',
+                            isUserProperty: true
+                        },
+                        {
+                            id: '2',
+                            name: 'Harbor Pointe Residences',
+                            address: '456 Marina Way, San Diego, CA',
+                            distance: 0.8,
+                            lat: 32.7213,
+                            lng: -117.1701,
+                            rent: {
+                                studio: 1250,
+                                oneBed: 1495,
+                                twoBed: 1925,
+                                threeBed: 2550
+                            },
+                            occupancy: 88,
+                            units: 180,
+                            amenities: ['Pool', 'Gym', 'Pet Friendly', 'Parking', 'Concierge', 'Rooftop Deck'],
+                            moveInSpecials: '2 Weeks Free',
+                            lastUpdated: '2025-11-10',
+                            isUserProperty: false
+                        },
+                        {
+                            id: '3',
+                            name: 'Oakwood Commons',
+                            address: '789 Oak Street, San Diego, CA',
+                            distance: 1.2,
+                            lat: 32.7089,
+                            lng: -117.1523,
+                            rent: {
+                                studio: 1150,
+                                oneBed: 1425,
+                                twoBed: 1775,
+                                threeBed: 2250
+                            },
+                            occupancy: 95,
+                            units: 120,
+                            amenities: ['Gym', 'Parking', 'Business Center'],
+                            moveInSpecials: '',
+                            lastUpdated: '2025-11-11',
+                            isUserProperty: false
+                        },
+                        {
+                            id: '4',
+                            name: 'Riverside Gardens',
+                            address: '321 River Road, San Diego, CA',
+                            distance: 2.1,
+                            lat: 32.7312,
+                            lng: -117.1455,
+                            rent: {
+                                studio: 1300,
+                                oneBed: 1550,
+                                twoBed: 1950,
+                                threeBed: 2600
+                            },
+                            occupancy: 85,
+                            units: 200,
+                            amenities: ['Pool', 'Gym', 'Pet Friendly', 'Parking', 'Clubhouse', 'BBQ Area'],
+                            moveInSpecials: '$500 Off',
+                            lastUpdated: '2025-11-09',
+                            isUserProperty: false
+                        },
+                        {
+                            id: '5',
+                            name: 'Mountain View Terrace',
+                            address: '654 Hill Street, San Diego, CA',
+                            distance: 2.8,
+                            lat: 32.6998,
+                            lng: -117.1789,
+                            rent: {
+                                studio: 1100,
+                                oneBed: 1395,
+                                twoBed: 1725,
+                                threeBed: 2150
+                            },
+                            occupancy: 90,
+                            units: 95,
+                            amenities: ['Gym', 'Pet Friendly', 'Parking'],
+                            moveInSpecials: '',
+                            lastUpdated: '2025-11-10',
+                            isUserProperty: false
+                        },
+                        {
+                            id: '6',
+                            name: 'Bayshore Luxury Living',
+                            address: '987 Bay Avenue, San Diego, CA',
+                            distance: 3.5,
+                            lat: 32.7423,
+                            lng: -117.1889,
+                            rent: {
+                                studio: 1400,
+                                oneBed: 1650,
+                                twoBed: 2100,
+                                threeBed: 2800
+                            },
+                            occupancy: 82,
+                            units: 220,
+                            amenities: ['Pool', 'Gym', 'Pet Friendly', 'Parking', 'Concierge', 'Spa', 'Theater'],
+                            moveInSpecials: '1 Month Free',
+                            lastUpdated: '2025-11-11',
+                            isUserProperty: false
+                        },
+                        {
+                            id: '7',
+                            name: 'Cedar Park Apartments',
+                            address: '147 Cedar Lane, San Diego, CA',
+                            distance: 4.2,
+                            lat: 32.6812,
+                            lng: -117.1323,
+                            rent: {
+                                studio: 1050,
+                                oneBed: 1350,
+                                twoBed: 1650,
+                                threeBed: 2000
+                            },
+                            occupancy: 93,
+                            units: 140,
+                            amenities: ['Pool', 'Gym', 'Parking', 'Playground'],
+                            moveInSpecials: '',
+                            lastUpdated: '2025-11-08',
+                            isUserProperty: false
+                        }
+                    ]
+                };
+            },
+            computed: {
+                userProperty() {
+                    return this.properties.find(p => p.isUserProperty);
+                },
+                filteredProperties() {
+                    let filtered = this.properties;
+
+                    // Filter by distance
+                    if (this.filterDistance !== 'all') {
+                        const maxDistance = parseFloat(this.filterDistance);
+                        filtered = filtered.filter(p => p.distance <= maxDistance);
+                    }
+
+                    // Sort
+                    filtered = [...filtered].sort((a, b) => {
+                        // Always put user property first
+                        if (a.isUserProperty) return -1;
+                        if (b.isUserProperty) return 1;
+
+                        switch(this.sortBy) {
+                            case 'rent':
+                                return a.rent.oneBed - b.rent.oneBed;
+                            case 'occupancy':
+                                return b.occupancy - a.occupancy;
+                            case 'units':
+                                return b.units - a.units;
+                            case 'distance':
+                            default:
+                                return a.distance - b.distance;
+                        }
+                    });
+
+                    return filtered;
+                },
+                averageMarketRent() {
+                    const competitors = this.filteredProperties.filter(p => !p.isUserProperty);
+                    if (competitors.length === 0) return 0;
+                    const sum = competitors.reduce((acc, p) => acc + p.rent.oneBed, 0);
+                    return Math.round(sum / competitors.length).toLocaleString();
+                },
+                rentDifference() {
+                    if (!this.userProperty) return 'N/A';
+                    const avgMarket = this.filteredProperties.filter(p => !p.isUserProperty)
+                        .reduce((acc, p) => acc + p.rent.oneBed, 0) /
+                        this.filteredProperties.filter(p => !p.isUserProperty).length;
+                    const diff = this.userProperty.rent.oneBed - avgMarket;
+                    return (diff >= 0 ? '+' : '') + '$' + Math.round(diff).toLocaleString();
+                },
+                rentDifferenceClass() {
+                    if (!this.userProperty) return '';
+                    const avgMarket = this.filteredProperties.filter(p => !p.isUserProperty)
+                        .reduce((acc, p) => acc + p.rent.oneBed, 0) /
+                        this.filteredProperties.filter(p => !p.isUserProperty).length;
+                    const diff = this.userProperty.rent.oneBed - avgMarket;
+                    if (diff < -50) return 'price-lower';
+                    if (diff > 50) return 'price-higher';
+                    return 'price-similar';
+                },
+                averageOccupancy() {
+                    const sum = this.filteredProperties.reduce((acc, p) => acc + p.occupancy, 0);
+                    return Math.round(sum / this.filteredProperties.length);
+                }
+            },
+            mounted() {
+                this.$nextTick(() => {
+                    if (this.viewMode === 'map') {
+                        this.initializeMap();
+                    }
+                });
+            },
+            watch: {
+                viewMode(newMode) {
+                    if (newMode === 'map') {
+                        this.$nextTick(() => {
+                            this.initializeMap();
+                        });
+                    }
+                },
+                filterDistance() {
+                    if (this.viewMode === 'map' && this.map) {
+                        this.updateMapMarkers();
+                    }
+                }
+            },
+            methods: {
+                setView(mode) {
+                    this.viewMode = mode;
+                },
+                getPriceClass(property) {
+                    if (property.isUserProperty || !this.userProperty) return 'price-similar';
+                    const diff = property.rent.oneBed - this.userProperty.rent.oneBed;
+                    if (Math.abs(diff) < 50) return 'price-similar';
+                    return diff < 0 ? 'price-lower' : 'price-higher';
+                },
+                getOccupancyColor(occupancy) {
+                    if (occupancy >= 90) return '#10b981';
+                    if (occupancy >= 80) return '#f59e0b';
+                    return '#ef4444';
+                },
+                formatDate(dateStr) {
+                    const date = new Date(dateStr);
+                    const today = new Date();
+                    const diffTime = Math.abs(today - date);
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                    if (diffDays === 0) return 'Today';
+                    if (diffDays === 1) return 'Yesterday';
+                    if (diffDays < 7) return `${diffDays} days ago`;
+                    return date.toLocaleDateString();
+                },
+                selectProperty(property) {
+                    // Placeholder for future detail view
+                    console.log('Selected property:', property.name);
+                },
+                initializeMap() {
+                    if (this.map) {
+                        this.map.remove();
+                    }
+
+                    const userProp = this.userProperty;
+                    if (!userProp) return;
+
+                    // Initialize map centered on user's property
+                    this.map = L.map('map').setView([userProp.lat, userProp.lng], 12);
+
+                    // Add tile layer (OpenStreetMap)
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                        maxZoom: 18
+                    }).addTo(this.map);
+
+                    // Add markers for all properties
+                    this.updateMapMarkers();
+                },
+                updateMapMarkers() {
+                    if (!this.map) return;
+
+                    // Clear existing markers
+                    this.markers.forEach(marker => marker.remove());
+                    this.markers = [];
+
+                    // Remove existing radius circle
+                    if (this.radiusCircle) {
+                        this.radiusCircle.remove();
+                        this.radiusCircle = null;
+                    }
+
+                    const userProp = this.userProperty;
+
+                    // Add distance radius circle if filter is active
+                    if (this.filterDistance !== 'all' && userProp) {
+                        const radiusMiles = parseFloat(this.filterDistance);
+                        const radiusMeters = radiusMiles * 1609.34; // Convert miles to meters
+
+                        this.radiusCircle = L.circle([userProp.lat, userProp.lng], {
+                            radius: radiusMeters,
+                            color: '#667eea',
+                            fillColor: '#667eea',
+                            fillOpacity: 0.1,
+                            weight: 2,
+                            dashArray: '5, 10'
+                        }).addTo(this.map);
+                    }
+
+                    // Add markers for filtered properties
+                    this.filteredProperties.forEach(property => {
+                        const isUser = property.isUserProperty;
+
+                        // Custom icon based on property type
+                        const icon = L.divIcon({
+                            className: 'custom-marker',
+                            html: `<div style="
+                                background: ${isUser ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' : '#ffffff'};
+                                border: 3px solid ${isUser ? '#fbbf24' : this.getMarkerColor(property)};
+                                width: ${isUser ? '20px' : '16px'};
+                                height: ${isUser ? '20px' : '16px'};
+                                border-radius: 50%;
+                                box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                                display: flex;
+                                align-items: center;
+                                justify-content: center;
+                                font-size: 12px;
+                                color: ${isUser ? '#fbbf24' : '#000'};
+                                font-weight: bold;
+                            ">${isUser ? '★' : ''}</div>`,
+                            iconSize: [isUser ? 20 : 16, isUser ? 20 : 16],
+                            iconAnchor: [isUser ? 10 : 8, isUser ? 10 : 8],
+                            popupAnchor: [0, isUser ? -10 : -8]
+                        });
+
+                        const marker = L.marker([property.lat, property.lng], { icon })
+                            .addTo(this.map);
+
+                        // Create popup content
+                        const popupContent = this.createPopupContent(property);
+                        marker.bindPopup(popupContent);
+
+                        this.markers.push(marker);
+                    });
+
+                    // Adjust map bounds to show all markers
+                    if (this.markers.length > 0) {
+                        const bounds = L.latLngBounds(
+                            this.filteredProperties.map(p => [p.lat, p.lng])
+                        );
+                        this.map.fitBounds(bounds, { padding: [50, 50] });
+                    }
+                },
+                getMarkerColor(property) {
+                    if (!this.userProperty) return '#6b7280';
+
+                    // Color based on rent comparison
+                    const diff = property.rent.oneBed - this.userProperty.rent.oneBed;
+                    if (diff < -50) return '#10b981'; // Green - cheaper
+                    if (diff > 50) return '#ef4444';   // Red - more expensive
+                    return '#f59e0b';                  // Amber - similar
+                },
+                createPopupContent(property) {
+                    const isUser = property.isUserProperty;
+                    const occupancyColor = this.getOccupancyColor(property.occupancy);
+                    const priceClass = this.getPriceClass(property);
+
+                    let priceColor = '#6b7280';
+                    if (priceClass === 'price-lower') priceColor = '#10b981';
+                    if (priceClass === 'price-higher') priceColor = '#ef4444';
+
+                    return `
+                        <div class="${isUser ? 'map-popup-user' : ''}">
+                            <div class="map-popup-header">
+                                ${isUser ? '★ ' : ''}${property.name}
+                            </div>
+                            ${isUser ? '</div><div style="padding: 0.5rem;">' : ''}
+                            <div style="font-size: 0.75rem; color: ${isUser ? '#fff' : '#6b7280'}; margin-bottom: 0.5rem;">
+                                ${property.address}
+                            </div>
+                            <div class="map-popup-row">
+                                <span class="map-popup-label">Distance:</span>
+                                <span class="map-popup-value">${property.distance} mi</span>
+                            </div>
+                            <div class="map-popup-row">
+                                <span class="map-popup-label">1BR Rent:</span>
+                                <span class="map-popup-value" style="color: ${isUser ? '#111' : priceColor}">
+                                    $${property.rent.oneBed.toLocaleString()}
+                                </span>
+                            </div>
+                            <div class="map-popup-row">
+                                <span class="map-popup-label">Occupancy:</span>
+                                <span class="map-popup-value" style="color: ${occupancyColor}">
+                                    ${property.occupancy}%
+                                </span>
+                            </div>
+                            <div class="map-popup-row">
+                                <span class="map-popup-label">Total Units:</span>
+                                <span class="map-popup-value">${property.units}</span>
+                            </div>
+                            ${property.moveInSpecials ? `
+                                <div style="margin-top: 0.5rem; padding: 0.25rem 0.5rem; background: #fef3c7;
+                                     color: #92400e; border-radius: 4px; font-size: 0.75rem; font-weight: 600; text-align: center;">
+                                    ${property.moveInSpecials}
+                                </div>
+                            ` : ''}
+                            <div style="margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid #e5e7eb;
+                                 font-size: 0.75rem; color: #9ca3af;">
+                                ${property.amenities.slice(0, 3).join(' • ')}
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
